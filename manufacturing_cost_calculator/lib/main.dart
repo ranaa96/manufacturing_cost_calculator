@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -72,13 +73,22 @@ class _HomePageState extends State<HomePage> {
   final height = TextEditingController();
 
   final quantity = TextEditingController(text: '1');
-  final laserMinutes = TextEditingController(text: '0');
-  final bends = TextEditingController(text: '0');
-  final paintArea = TextEditingController(text: '0');
+  final laserMinutes = TextEditingController();
+  final bends = TextEditingController();
+  final paintArea = TextEditingController();
   final extraWaste = TextEditingController(text: '0');
   final profitPercent = TextEditingController(text: '25');
 
   String selectedMaterial = PriceSettings.materials.first;
+
+  // هل اختارت المستخدم الخامة بنفسها؟
+  bool materialManuallyEdited = false;
+
+  // هل أدخلت الكمية بنفسها؟
+  bool quantityManuallyEdited = false;
+
+  // مصدر كل معلومة.
+  final Map<String, String> fieldSources = {};
 
   XFile? selectedImage;
 
@@ -152,6 +162,14 @@ class _HomePageState extends State<HomePage> {
         0;
   }
 
+  void _markManual(String key, String value) {
+    if (value.trim().isEmpty) {
+      fieldSources.remove(key);
+    } else {
+      fieldSources[key] = 'إدخال يدوي';
+    }
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
       final file = await picker.pickImage(
@@ -173,16 +191,16 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // Gemini model selection and retry
+  // استدعاء Gemini مع تجربة أكثر من نموذج.
   Future<http.Response> _callGemini(
     String key,
     String body,
   ) async {
-const models = [
-  'gemini-3.8-flash',
-  'gemini-3.5-flash',
-  'gemini-flash-latest',
-];
+    const models = [
+      'gemini-3.8-flash',
+      'gemini-3.5-flash',
+      'gemini-flash-latest',
+    ];
 
     http.Response? last;
 
@@ -230,10 +248,8 @@ const models = [
       }
     }
 
-    return last ?? http.Response(
-      'All Gemini models failed',
-      503,
-    );
+    return last ??
+        http.Response('All Gemini models failed', 503);
   }
 
   Future<void> _analyzeImage() async {
@@ -271,36 +287,65 @@ const models = [
               ? 'image/webp'
               : 'image/jpeg';
 
-      const prompt = '''
-أنت مساعد فني متخصص في تصنيع منتجات الصاج والمعادن.
+      // البيانات التي أدخلتها المستخدم.
+      final currentInputs = {
+        'material': materialManuallyEdited
+            ? selectedMaterial
+            : '',
+        'thickness_mm': thickness.text.trim(),
+        'width_mm': width.text.trim(),
+        'height_mm': height.text.trim(),
+        'quantity': quantityManuallyEdited
+            ? quantity.text.trim()
+            : '',
+      };
 
-حلل صورة المنتج بحذر.
+      final prompt = '''
+أنت مهندس تصنيع متخصص في تصنيع منتجات الصاج والمعادن.
 
-لا تخترع أبعاداً أو أوزاناً أو سمكاً غير ظاهر.
+مهمتك تحليل صورة المنتج أو الرسم الهندسي.
+
+بيانات المستخدم الحالية:
+${jsonEncode(currentInputs)}
+
+قواعد التحليل:
+
+1. أي قيمة أدخلها المستخدم بنفسه تعتبر مؤكدة.
+2. لا تقترح تغيير أي قيمة موجودة في بيانات المستخدم.
+3. إذا كانت خانة فارغة، حاول استخراج المعلومة من الصورة.
+4. استخرج الأبعاد المكتوبة بوضوح فقط.
+5. لا تخمن الأبعاد من المنظور أو حجم الجسم النسبي.
+6. الأبعاد المطلوبة بالملليمتر.
+7. إذا كانت الأبعاد بالسنتيمتر حولها إلى ملليمتر.
+8. استخرج نوع الخامة إذا كان مكتوباً أو واضحاً بدرجة معقولة.
+9. لا تخمن السمك من شكل الصاج.
+10. إذا لم تكن المعلومة واضحة أعد null.
+11. قدر زمن الليزر بصورة تقريبية.
+12. قدر عدد نزلات التناية.
+13. قدر مساحة الدهان بالمتر المربع.
+14. لا تحسب التكلفة أو سعر البيع.
+15. لا تعتبر أي تقدير غير مؤكد حقيقة هندسية.
 
 أعد JSON فقط بالمفاتيح التالية:
 
 {
-"product_description":"وصف مختصر بالعربية",
-"material_guess":"صاج عادي أو صاج مجلفن أو استانلس أو ألومنيوم أو غير واضح",
-"thickness_mm":null,
-"width_mm":null,
-"height_mm":null,
-"laser_minutes_estimate":null,
-"bend_count_estimate":null,
-"paint_area_m2_estimate":null,
-"confidence":"منخفض أو متوسط أو مرتفع",
-"missing_information":["معلومات يلزم سؤال المستخدم عنها"],
-"notes":"ملاحظات فنية بالعربية"
+  "product_description": "وصف المنتج",
+  "material_guess": null,
+  "thickness_mm": null,
+  "width_mm": null,
+  "height_mm": null,
+  "quantity_from_image": null,
+  "laser_minutes_estimate": null,
+  "bend_count_estimate": null,
+  "paint_area_m2_estimate": null,
+  "confidence": "منخفض أو متوسط أو مرتفع",
+  "missing_information": [],
+  "notes": "ملاحظات فنية"
 }
 
-لا تستنتج المقاسات من المنظور أو الصورة وحدها.
-
-اترك القيم الرقمية null إذا لم يمكن تقديرها بثقة.
-
-أزمنة الليزر ومساحة الدهان تقديرات أولية وليست قياسات مؤكدة.
-
-لا تحسب تكلفة أو سعر بيع.
+القيم الرقمية يجب أن تكون أرقاماً وليست نصوصاً.
+استخدم null إذا لم تستطع تحديد المعلومة.
+لا تضع وحدات القياس داخل القيم الرقمية.
 ''';
 
       final body = jsonEncode({
@@ -370,7 +415,7 @@ const models = [
                   .toString();
 
           aiCaveat =
-              'درجة الثقة: ${parsed['confidence'] ?? 'غير محددة'} — راجعي كل القيم قبل اعتمادها.';
+              'درجة الثقة: ${parsed['confidence'] ?? 'غير محددة'} — راجعي التقديرات قبل اعتمادها.';
         });
       }
     } catch (e) {
@@ -384,31 +429,76 @@ const models = [
     }
   }
 
+  // ملء الخانات الفارغة فقط.
   void _applyAiSuggestions(
     Map<String, dynamic> data,
   ) {
     final material =
-        (data['material_guess'] ?? '').toString();
+        (data['material_guess'] ?? '').toString().trim();
 
-    if (PriceSettings.materials.contains(material)) {
+    if (!materialManuallyEdited &&
+        PriceSettings.materials.contains(material)) {
       selectedMaterial = material;
+      fieldSources['material'] = 'مستخرج من الصورة';
     }
 
-    void fill(
+    void fillIfEmpty(
       TextEditingController c,
       dynamic value,
+      String key,
     ) {
-      if (value is num) {
+      if (c.text.trim().isNotEmpty) return;
+
+      if (value is num && value.isFinite) {
         c.text = value.toString();
+        fieldSources[key] = 'مستخرج من الصورة';
       }
     }
 
-    fill(thickness, data['thickness_mm']);
-    fill(width, data['width_mm']);
-    fill(height, data['height_mm']);
-    fill(laserMinutes, data['laser_minutes_estimate']);
-    fill(bends, data['bend_count_estimate']);
-    fill(paintArea, data['paint_area_m2_estimate']);
+    fillIfEmpty(
+      thickness,
+      data['thickness_mm'],
+      'thickness',
+    );
+
+    fillIfEmpty(
+      width,
+      data['width_mm'],
+      'width',
+    );
+
+    fillIfEmpty(
+      height,
+      data['height_mm'],
+      'height',
+    );
+
+    // الكمية: القيمة الافتراضية 1 لا تمنع الاستخراج.
+    if (!quantityManuallyEdited &&
+        data['quantity_from_image'] is num) {
+      quantity.text =
+          data['quantity_from_image'].toString();
+
+      fieldSources['quantity'] = 'مستخرج من الصورة';
+    }
+
+    fillIfEmpty(
+      laserMinutes,
+      data['laser_minutes_estimate'],
+      'laser',
+    );
+
+    fillIfEmpty(
+      bends,
+      data['bend_count_estimate'],
+      'bends',
+    );
+
+    fillIfEmpty(
+      paintArea,
+      data['paint_area_m2_estimate'],
+      'paint',
+    );
   }
 
   void _calculate() {
@@ -514,6 +604,73 @@ const models = [
     );
   }
 
+  // مؤشر مصدر المعلومة.
+  Widget _sourceLabel(String key) {
+    final source = fieldSources[key];
+
+    if (source == null) {
+      return const SizedBox.shrink();
+    }
+
+    final isImage = source == 'مستخرج من الصورة';
+
+    return Padding(
+      padding: const EdgeInsets.only(
+        top: 4,
+        bottom: 8,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isImage ? Icons.auto_awesome : Icons.edit,
+            size: 14,
+            color: isImage ? Colors.teal : Colors.blueGrey,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            source,
+            style: TextStyle(
+              fontSize: 11,
+              color: isImage ? Colors.teal : Colors.blueGrey,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _productField(
+    TextEditingController c,
+    String label,
+    String hint,
+    String sourceKey, {
+    ValueChanged<String>? extraChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _field(
+          c,
+          label,
+          hint,
+          onChanged: (value) {
+            setState(() {
+              _markManual(sourceKey, value);
+
+              if (sourceKey == 'quantity') {
+                quantityManuallyEdited =
+                    value.trim().isNotEmpty;
+              }
+            });
+
+            extraChanged?.call(value);
+          },
+        ),
+        _sourceLabel(sourceKey),
+      ],
+    );
+  }
+
   Widget _calculator() {
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -553,7 +710,7 @@ const models = [
                 const SizedBox(height: 6),
 
                 const Text(
-                  'ارفعي صورة واضحة للمنتج. Gemini يساعد في وصفه واقتراح بيانات مبدئية، ثم راجعيها قبل الحساب.',
+                  'ارفعي صورة المنتج أو الرسم الهندسي. سيقرأ AI البيانات الواضحة ويملأ الخانات الفارغة فقط، مع الحفاظ على البيانات التي أدخلتيها بنفسك.',
                 ),
 
                 if (selectedImage != null) ...[
@@ -618,7 +775,7 @@ const models = [
                   label: Text(
                     analyzing
                         ? 'جاري تحليل الصورة...'
-                        : 'حلل الصورة بالـ AI',
+                        : 'حلل الصورة واملأ الخانات',
                   ),
                 ),
 
@@ -666,17 +823,22 @@ const models = [
                   ),
 
                   _aiLine(
+                    'الكمية المستخرجة',
+                    aiData!['quantity_from_image'],
+                  ),
+
+                  _aiLine(
                     'دقائق الليزر التقديرية',
                     aiData!['laser_minutes_estimate'],
                   ),
 
                   _aiLine(
-                    'عدد نزلات التناية المقترح',
+                    'عدد نزلات التناية',
                     aiData!['bend_count_estimate'],
                   ),
 
                   _aiLine(
-                    'مساحة الدهان التقديرية',
+                    'مساحة الدهان',
                     aiData!['paint_area_m2_estimate'],
                     suffix: ' م²',
                   ),
@@ -684,7 +846,9 @@ const models = [
                   if ((aiData!['notes'] ?? '')
                       .toString()
                       .isNotEmpty)
-                    Text('ملاحظات: ${aiData!['notes']}'),
+                    Text(
+                      'ملاحظات: ${aiData!['notes']}',
+                    ),
 
                   if (aiData!['missing_information'] is List &&
                       (aiData!['missing_information'] as List)
@@ -696,7 +860,7 @@ const models = [
                   const SizedBox(height: 6),
 
                   const Text(
-                    'تم نقل الاقتراحات الرقمية إلى الخانات ويمكنك تعديلها. الوزن لا يستنتج من الصورة ويجب إدخاله يدوياً.',
+                    'راجعي البيانات المستخرجة قبل اعتمادها. الوزن يحتاج إدخالاً يدوياً حالياً.',
                     style: TextStyle(fontSize: 12),
                   ),
                 ],
@@ -721,26 +885,51 @@ const models = [
               )
               .toList(),
           onChanged: (v) {
+            if (v == null) return;
+
             setState(() {
-              selectedMaterial =
-                  v ?? selectedMaterial;
+              selectedMaterial = v;
+              materialManuallyEdited = true;
+              fieldSources['material'] = 'إدخال يدوي';
             });
           },
         ),
 
-        const SizedBox(height: 10),
+        _sourceLabel('material'),
 
-        _field(thickness, 'سمك الخامة (مم)', 'مثال: 1.5'),
-        _field(width, 'العرض (مم)', 'أدخلي المقاس المؤكد'),
-        _field(height, 'الارتفاع (مم)', 'أدخلي المقاس المؤكد'),
+        _productField(
+          thickness,
+          'سمك الخامة (مم)',
+          'مثال: 1.5',
+          'thickness',
+        ),
+
+        _productField(
+          width,
+          'العرض (مم)',
+          'أدخلي المقاس المؤكد',
+          'width',
+        ),
+
+        _productField(
+          height,
+          'الارتفاع (مم)',
+          'أدخلي المقاس المؤكد',
+          'height',
+        ),
 
         _field(
           weight,
           'وزن الخامة المستخدمة للقطعة (كجم)',
-          'يُدخل يدوياً؛ AI لا يحدده من الصورة',
+          'يُدخل يدوياً',
         ),
 
-        _field(quantity, 'الكمية المطلوبة', '1'),
+        _productField(
+          quantity,
+          'الكمية المطلوبة',
+          '1',
+          'quantity',
+        ),
 
         const Divider(height: 28),
 
@@ -754,11 +943,38 @@ const models = [
 
         const SizedBox(height: 10),
 
-        _field(laserMinutes, 'دقائق الليزر للقطعة', '0'),
-        _field(bends, 'عدد نزلات التناية للقطعة', '0'),
-        _field(paintArea, 'مساحة الدهان بالمتر المربع', '0'),
-        _field(extraWaste, 'نسبة الهالك %', '0'),
-        _field(profitPercent, 'نسبة الربح %', '25'),
+        _productField(
+          laserMinutes,
+          'دقائق الليزر للقطعة',
+          'تقدير AI أو إدخال يدوي',
+          'laser',
+        ),
+
+        _productField(
+          bends,
+          'عدد نزلات التناية للقطعة',
+          'تقدير AI أو إدخال يدوي',
+          'bends',
+        ),
+
+        _productField(
+          paintArea,
+          'مساحة الدهان بالمتر المربع',
+          'تقدير AI أو إدخال يدوي',
+          'paint',
+        ),
+
+        _field(
+          extraWaste,
+          'نسبة الهالك %',
+          '0',
+        ),
+
+        _field(
+          profitPercent,
+          'نسبة الربح %',
+          '25',
+        ),
 
         const SizedBox(height: 14),
 
@@ -936,12 +1152,14 @@ const models = [
   Widget _field(
     TextEditingController c,
     String label,
-    String hint,
-  ) {
+    String hint, {
+    ValueChanged<String>? onChanged,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: c,
+        onChanged: onChanged,
         keyboardType:
             const TextInputType.numberWithOptions(
           decimal: true,
