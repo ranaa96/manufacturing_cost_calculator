@@ -1,0 +1,17 @@
+workflows:
+  android-apk:
+    name: Manufacturing Cost Calculator AI - Android APK
+    max_build_duration: 60
+    environment:
+      flutter: stable
+    scripts:
+      - name: Generate Android project files
+        script: flutter create --platforms=android --org com.asteeleg .
+      - name: Resolve Flutter packages
+        script: flutter pub get
+      - name: Analyze project
+        script: flutter analyze
+      - name: Build release APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/app-release.apk
