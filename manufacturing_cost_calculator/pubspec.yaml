@@ -2,7 +2,7 @@ name: manufacturing_cost_calculator
 description: AI-assisted metal manufacturing cost calculator.
 publish_to: 'none'
 version: 0.2.0+2
-flutter : create --platforms=android --org com.automaticsteel .
+
 environment:
   sdk: '>=3.3.0 <4.0.0'
 
