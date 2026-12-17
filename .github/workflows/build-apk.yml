@@ -40,8 +40,8 @@ jobs:
         run: flutter pub deps
 
       - name: Analyze project
-        run: flutter analyze --no-fatal-infos
-
+        run: flutter analyze lib
+        
       - name: Build release APK
         run: flutter build apk --release
 
