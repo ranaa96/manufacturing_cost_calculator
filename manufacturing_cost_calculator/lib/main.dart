@@ -114,37 +114,56 @@ class _HomePageState extends State<HomePage> {
       final ext = selectedImage!.name.toLowerCase().split('.').last;
       final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
       const prompt = '''أنت مساعد فني لتقدير تصنيع منتجات الصاج والمعادن في ورشة بها ليزر وتناية ودهان وتجميع. حلل صورة المنتج بحذر. لا تخترع أبعاداً أو وزناً أو سمكاً غير ظاهر. أعد JSON فقط بالمفاتيح التالية: {"product_description":"وصف مختصر بالعربية","material_guess":"صاج عادي أو صاج مجلفن أو استانلس أو ألومنيوم أو غير واضح","thickness_mm":null,"width_mm":null,"height_mm":null,"laser_minutes_estimate":null,"bend_count_estimate":null,"paint_area_m2_estimate":null,"confidence":"منخفض أو متوسط أو مرتفع","missing_information":["معلومات يلزم سؤال المستخدم عنها"],"notes":"ملاحظات فنية بالعربية"}. لا تستنتج المقاسات من المنظور أو الصورة وحدها. اترك القيم الرقمية null إذا لم يمكن تقديرها بثقة. أزمنة الليزر ومساحة الدهان مجرد تقديرات أولية وليست قياسات مؤكدة. لا تحسب تكلفة أو سعر بيع.''';
-      const models = [
+      
+const models = [
   'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
-  'gemini-3.6-flash',
-  'gemini-3.7-flash',
   'gemini-flash-lite-latest',
-
 ];
 
 Future<http.Response> _callGemini(String key, String body) async {
   http.Response? last;
+
   for (final model in models) {
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
     );
-    for (var attempt = 0; attempt < 2; attempt++) {
-      last = await http
-          .post(uri,
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': key,
-              },
-              body: body)
-          .timeout(const Duration(seconds: 60));
-      if (last.statusCode == 200) return last;
-      if (last.statusCode != 503 && last.statusCode != 429) return last;
-      await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
+
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        last = await http.post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: body,
+        ).timeout(const Duration(seconds: 60));
+
+        if (last.statusCode == 200) return last;
+
+        if (last.statusCode == 404) break;
+
+        if (last.statusCode == 429 ||
+            last.statusCode == 503 ||
+            last.statusCode >= 500) {
+          await Future.delayed(
+            Duration(seconds: 2 * (attempt + 1)),
+          );
+          continue;
+        }
+
+        return last;
+      } catch (e) {
+        if (attempt == 2) rethrow;
+        await Future.delayed(const Duration(seconds: 2));
+      }
     }
   }
-  return last!;
+
+  return last ?? http.Response('All models failed', 503);
 }
+
       final response = await http.post(uri,
         headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
         body: jsonEncode({
