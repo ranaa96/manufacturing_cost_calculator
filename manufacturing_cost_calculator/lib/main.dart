@@ -114,7 +114,7 @@ class _HomePageState extends State<HomePage> {
       final ext = selectedImage!.name.toLowerCase().split('.').last;
       final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
       const prompt = '''أنت مساعد فني لتقدير تصنيع منتجات الصاج والمعادن في ورشة بها ليزر وتناية ودهان وتجميع. حلل صورة المنتج بحذر. لا تخترع أبعاداً أو وزناً أو سمكاً غير ظاهر. أعد JSON فقط بالمفاتيح التالية: {"product_description":"وصف مختصر بالعربية","material_guess":"صاج عادي أو صاج مجلفن أو استانلس أو ألومنيوم أو غير واضح","thickness_mm":null,"width_mm":null,"height_mm":null,"laser_minutes_estimate":null,"bend_count_estimate":null,"paint_area_m2_estimate":null,"confidence":"منخفض أو متوسط أو مرتفع","missing_information":["معلومات يلزم سؤال المستخدم عنها"],"notes":"ملاحظات فنية بالعربية"}. لا تستنتج المقاسات من المنظور أو الصورة وحدها. اترك القيم الرقمية null إذا لم يمكن تقديرها بثقة. أزمنة الليزر ومساحة الدهان مجرد تقديرات أولية وليست قياسات مؤكدة. لا تحسب تكلفة أو سعر بيع.''';
-      final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+      final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent');
       final response = await http.post(uri,
         headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
         body: jsonEncode({
